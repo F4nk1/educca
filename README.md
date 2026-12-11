@@ -22,6 +22,7 @@
     <a href="#arquitectura-del-sistema">Arquitectura</a> •
     <a href="#módulos-del-ecosistema">Módulos</a> •
     <a href="#despliegue-rápido-con-docker--cloudflare">Despliegue Docker</a> •
+    <a href="#inicio-rápido-web--mobile-en-windows">Inicio Rápido</a> •
     <a href="#desarrollo-local-por-módulo">Desarrollo Local</a> •
     <a href="#roles-rbac-y-credenciales">Roles RBAC</a> •
     <a href="#referencia-de-api-rest">API REST</a> •
@@ -127,6 +128,29 @@ make docker-reset
 ```
 
 </details>
+
+---
+
+## Inicio Rápido (Web + Mobile en Windows)
+
+Para levantar todo en local (si ya instalaste dependencias antes):
+
+```powershell
+# 1. Levantar Backend Go + PostgreSQL en Docker (http://localhost:8080/health)
+docker compose up -d postgres backend
+
+# 2. Levantar Portal Web en otra terminal (http://localhost:5173)
+cd web; npm run dev
+
+# 3. Levantar App Móvil Flutter en otra terminal (con emulador o dispositivo)
+cd mobile; flutter run
+```
+
+- **En Mobile:** si usas tu Docker local, abre **Ajustes de Conexión** en el login y selecciona **`Emulador (10.0.2.2:8080)`** *(queda guardado)*.
+- **Para detener Docker al terminar:** `docker compose down` *(o `docker compose down -v` para reiniciar la BD desde cero; si cambiaste código del backend, usa `docker compose up -d --build postgres backend`)*.
+
+> [!NOTE]
+> **Solo la primera vez** (o si cambiaron dependencias): ejecuta `npm install` dentro de `web/` y `flutter pub get` dentro de `mobile/`. Si el servidor remoto `https://educca.cocorium.online` está activo, puedes omitir el paso 1 de Docker (apuntando `web/.env` a `https://educca.cocorium.online/api/v1`).
 
 ---
 

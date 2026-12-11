@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../config/app_config.dart';
-import 'demo_tour_sheet.dart';
 
 /// Diálogo interactivo para configurar la URL base de conexión con el backend en caliente.
 class ServerConfigDialog extends StatefulWidget {
@@ -137,15 +136,6 @@ class _ServerConfigDialogState extends State<ServerConfigDialog> {
                     _controller.text = AppConfig.defaultBaseUrl;
                   },
                 ),
-                if (_demoMode)
-                  ActionChip(
-                    avatar: const Icon(Icons.slideshow, size: 14, color: Colors.deepOrange),
-                    label: const Text('Recorrido Demo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      DemoTourSheet.show(context);
-                    },
-                  ),
               ],
             ),
           ],

@@ -11,7 +11,6 @@ import 'courses_screen.dart';
 import 'login_screen.dart';
 import 'qr_scanner_screen.dart';
 import 'widgets/andean_widgets.dart';
-import 'widgets/demo_tour_sheet.dart';
 import 'widgets/privacy_consent_dialog.dart';
 import 'widgets/server_config_dialog.dart';
 
@@ -594,22 +593,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (config.isDemoMode) ...[
-                  ElevatedButton.icon(
-                    key: const Key('demoTourButton'),
-                    onPressed: () => DemoTourSheet.show(context),
-                    icon: const Icon(Icons.slideshow_outlined, size: 18),
-                    label: const Text('Recorrido de Demostración (Sprint 1)'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF176B53),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
                 OutlinedButton.icon(
                   onPressed: () => ServerConfigDialog.show(context, config),
                   icon: const Icon(Icons.settings_ethernet, size: 18),
