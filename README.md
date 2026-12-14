@@ -396,5 +396,4 @@ educca/
 
 <div align="center">
   <sub>Programa Municipal EDUCCA — Municipalidad Provincial del Cusco · Gerencia de Medio Ambiente</sub><br />
-  <a href="#readme-top"><sub>▲ Volver arriba</sub></a>
 </div>
