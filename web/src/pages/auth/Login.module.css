@@ -6,18 +6,131 @@
   background-color: #FFFFFF;
 }
 
-/* LEFT COLUMN — Minimalist, professional form */
+/* LEFT COLUMN — Minimalist, professional form framed by crisp botanical sprouts */
 .formSection {
   flex: 1;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 48px 40px;
-  background-color: #FFFFFF;
+  background-color: #EBF5EF;
+  background-image:
+    radial-gradient(circle at 6% 6%, rgba(45, 138, 104, 0.16) 0%, transparent 42%),
+    radial-gradient(circle at 8% 94%, rgba(23, 107, 83, 0.18) 0%, transparent 46%),
+    radial-gradient(circle at 94% 92%, rgba(52, 160, 118, 0.14) 0%, transparent 42%),
+    linear-gradient(165deg, #F3FAF6 0%, #E7F4EC 55%, #DCEEE4 100%);
+  overflow: hidden;
   min-width: 0;
 }
 
+.sproutTopLeft,
+.sproutTopRight,
+.sproutBottomLeft,
+.sproutBottomRight {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  filter: drop-shadow(0 6px 12px rgba(15, 45, 36, 0.16));
+  will-change: transform;
+}
+
+.sproutTopLeft {
+  top: 0;
+  left: 0;
+  width: 210px;
+  height: 178px;
+  transform-origin: 0% 0%;
+  animation: sproutWindTopLeft 7.2s ease-in-out infinite;
+}
+
+.sproutTopRight {
+  top: 0;
+  right: 0;
+  width: 140px;
+  height: 124px;
+  transform-origin: 100% 0%;
+  animation: sproutWindTopRight 7.6s ease-in-out -2.4s infinite;
+}
+
+.sproutBottomLeft {
+  bottom: 0;
+  left: 0;
+  width: 245px;
+  height: 196px;
+  transform-origin: 0% 100%;
+  animation: sproutWindBottomLeft 8.4s ease-in-out -1.8s infinite;
+}
+
+.sproutBottomRight {
+  bottom: 0;
+  right: 0;
+  width: 145px;
+  height: 130px;
+  transform-origin: 100% 100%;
+  animation: sproutWindBottomRight 6.8s ease-in-out -3.1s infinite;
+}
+
+@keyframes sproutWindTopLeft {
+  0%, 100% {
+    transform: rotate(0deg) skewX(0deg);
+  }
+  30% {
+    transform: rotate(2.1deg) skewX(0.7deg);
+  }
+  65% {
+    transform: rotate(-1.3deg) skewX(-0.5deg);
+  }
+}
+
+@keyframes sproutWindTopRight {
+  0%, 100% {
+    transform: rotate(0deg) skewX(0deg);
+  }
+  35% {
+    transform: rotate(-2deg) skewX(-0.6deg);
+  }
+  70% {
+    transform: rotate(1.3deg) skewX(0.4deg);
+  }
+}
+
+@keyframes sproutWindBottomLeft {
+  0%, 100% {
+    transform: rotate(0deg) skewX(0deg);
+  }
+  35% {
+    transform: rotate(-2.2deg) skewX(-0.8deg);
+  }
+  70% {
+    transform: rotate(1.4deg) skewX(0.5deg);
+  }
+}
+
+@keyframes sproutWindBottomRight {
+  0%, 100% {
+    transform: rotate(0deg) skewX(0deg);
+  }
+  40% {
+    transform: rotate(2.4deg) skewX(0.9deg);
+  }
+  75% {
+    transform: rotate(-1.2deg) skewX(-0.4deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sproutTopLeft,
+  .sproutTopRight,
+  .sproutBottomLeft,
+  .sproutBottomRight {
+    animation: none;
+  }
+}
+
 .formContainer {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 440px;
   margin: 0 auto;
@@ -36,10 +149,11 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #153B2F;
-  background-color: #ECFDF5;
+  background-color: #FFFFFF;
   border: 1px solid #A7F3D0;
-  padding: 4px 10px;
-  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(15, 45, 36, 0.06);
+  padding: 5px 11px;
+  border-radius: 6px;
   margin-bottom: 14px;
 }
 
@@ -116,10 +230,10 @@
 .formFooter {
   margin-top: 48px;
   padding-top: 24px;
-  border-top: 1px solid #F1F5F9;
+  border-top: 1px solid rgba(21, 59, 47, 0.12);
   text-align: center;
   font-size: 12px;
-  color: #94A3B8;
+  color: #4D6B60;
   line-height: 1.5;
 }
 
@@ -130,7 +244,7 @@
 .copyright {
   margin-top: 4px !important;
   font-size: 11px;
-  color: #CBD5E1;
+  color: #6B897D;
 }
 
 /* RIGHT COLUMN — Andean Illustration and institutional visual branding */
@@ -140,8 +254,9 @@
   background: linear-gradient(145deg, #153B2F 0%, #1B4D3E 50%, #0F2D24 100%);
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  padding: 64px 56px;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 56px;
   overflow: hidden;
   min-width: 0;
 }
@@ -155,7 +270,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.85;
+  opacity: 0.88;
   pointer-events: none;
 }
 
@@ -169,13 +284,15 @@
 .illustrationContent {
   position: relative;
   z-index: 2;
-  max-width: 520px;
-  background: linear-gradient(180deg, rgba(15, 45, 36, 0.4) 0%, rgba(15, 45, 36, 0.85) 100%);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  padding: 32px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  width: 100%;
+  max-width: 500px;
+  background: linear-gradient(160deg, rgba(15, 45, 36, 0.56) 0%, rgba(15, 45, 36, 0.84) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 36px 34px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 48px -12px rgba(7, 26, 20, 0.42);
   color: #FFFFFF;
 }
 
@@ -237,6 +354,26 @@
 @media (max-width: 640px) {
   .formSection {
     padding: 24px 16px;
+  }
+
+  .sproutTopLeft {
+    width: 130px;
+    height: 110px;
+  }
+
+  .sproutTopRight {
+    width: 90px;
+    height: 80px;
+  }
+
+  .sproutBottomLeft {
+    width: 150px;
+    height: 120px;
+  }
+
+  .sproutBottomRight {
+    width: 95px;
+    height: 85px;
   }
 
   .title {
