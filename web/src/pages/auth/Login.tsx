@@ -328,7 +328,7 @@ export const Login: React.FC = () => {
                   className={styles.forgotLink}
                   onClick={() => {
                     setIdentificador('admin@educca.gob.pe');
-                    setPassword('password123');
+                    setPassword('Educca2026*');
                   }}
                 >
                   Autocompletar semilla (Dev)

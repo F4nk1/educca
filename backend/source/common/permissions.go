@@ -26,8 +26,12 @@ const (
 	PermAsistenciasReg     = "asistencias:registrar"
 	PermAsistenciasQR      = "asistencias:checkin_qr"
 	PermArchivosSubir      = "archivos:subir"
-	PermReportesExportar   = "reportes:exportar"
-	PermArcoGestionar      = "arco:gestionar"
+	PermReportesExportar      = "reportes:exportar"
+	PermArcoGestionar         = "arco:gestionar"
+	PermCertificadosDescargar = "certificados:descargar"
+	PermCertificadosRevocar   = "certificados:revocar"
+	PermEvaluacionesGestionar = "evaluaciones:gestionar"
+	PermEvaluacionesRendir    = "evaluaciones:rendir"
 )
 
 var RoutePermissions = map[string]map[string]string{
@@ -158,11 +162,46 @@ var RoutePermissions = map[string]map[string]string{
 		http.MethodGet:  PermSesionesLeer,
 		http.MethodPost: PermArchivosSubir,
 	},
+	"/api/v1/sesiones/{id}/archivos/upload": {
+		http.MethodPost: PermArchivosSubir,
+	},
 	"/api/v1/sesiones/{id}/archivos/{archivo_id}": {
+		http.MethodPut:    PermArchivosSubir,
 		http.MethodDelete: PermArchivosSubir,
+	},
+	"/api/v1/sesiones/{id}/archivos/{archivo_id}/descargar": {
+		http.MethodGet: PermSesionesLeer,
+	},
+	"/api/v1/mi/materiales": {
+		http.MethodGet: PermInscripcionesGest,
 	},
 	"/api/v1/reportes/metas": {
 		http.MethodGet: PermReportesExportar,
+	},
+	"/api/v1/certificados": {
+		http.MethodGet: PermAsistenciasReg,
+	},
+	"/api/v1/mi/certificados": {
+		http.MethodGet: PermCertificadosDescargar,
+	},
+	"/api/v1/sesiones/{id}/certificado/pdf": {
+		http.MethodGet: PermCertificadosDescargar,
+	},
+	"/api/v1/certificados/{id}/revocar": {
+		http.MethodPatch: PermCertificadosRevocar,
+	},
+	"/api/v1/sesiones/{id}/evaluacion": {
+		http.MethodGet: PermAuthenticated,
+		http.MethodPut: PermEvaluacionesGestionar,
+	},
+	"/api/v1/sesiones/{id}/evaluacion/intentos": {
+		http.MethodPost: PermEvaluacionesRendir,
+	},
+	"/api/v1/sesiones/{id}/evaluacion/resultados": {
+		http.MethodGet: PermEvaluacionesGestionar,
+	},
+	"/api/v1/mi/evaluaciones": {
+		http.MethodGet: PermEvaluacionesRendir,
 	},
 }
 

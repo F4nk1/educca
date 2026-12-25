@@ -93,17 +93,6 @@ export class AuthService {
     const meResponse = await apiClient.get<GoMeResponse>('/me');
     const user = this.mapGoMeToUser(meResponse);
 
-    // Block citizen-only accounts ('capacitando') from administrative web portal
-    if (
-      user.rol === 'capacitando' ||
-      user.rol === 'promotor'
-    ) {
-      this.logout();
-      throw new Error(
-        'Su cuenta tiene perfil de Participante/Promotor. Por favor utilice la aplicación móvil EcoCapacita para inscribirse y registrar asistencia.'
-      );
-    }
-
     this.currentUser = user;
     sessionStorage.setItem('educca_current_user', JSON.stringify(user));
     return user;

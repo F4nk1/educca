@@ -28,7 +28,7 @@ EOF
 
 # 1. Agregar definición de tablas en orden numérico/dependencia
 echo "-- ================= TABLAS =================" >> "${OUTPUT_FILE}"
-for table_file in $(ls -1 "${SCRIPT_DIR}/tables/"*.sql | sort); do
+for table_file in "${SCRIPT_DIR}/tables/"*.sql; do
     echo "Agregando tabla: $(basename "${table_file}")"
     echo "" >> "${OUTPUT_FILE}"
     cat "${table_file}" >> "${OUTPUT_FILE}"
@@ -37,7 +37,7 @@ done
 
 # 2. Agregar funciones almacenadas
 echo "-- ================= FUNCIONES =================" >> "${OUTPUT_FILE}"
-for fn_file in $(ls -1 "${SCRIPT_DIR}/functions/"*.sql | sort); do
+for fn_file in "${SCRIPT_DIR}/functions/"*.sql; do
     echo "Agregando funcion: $(basename "${fn_file}")"
     echo "" >> "${OUTPUT_FILE}"
     cat "${fn_file}" >> "${OUTPUT_FILE}"
@@ -46,7 +46,7 @@ done
 
 # 3. Agregar datos iniciales (semillas)
 echo "-- ================= DATOS SEMILLA =================" >> "${OUTPUT_FILE}"
-for data_file in $(ls -1 "${SCRIPT_DIR}/data/"*.sql | sort); do
+for data_file in "${SCRIPT_DIR}/data/"*.sql; do
     echo "Agregando datos: $(basename "${data_file}")"
     echo "" >> "${OUTPUT_FILE}"
     cat "${data_file}" >> "${OUTPUT_FILE}"

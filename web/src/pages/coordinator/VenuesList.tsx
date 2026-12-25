@@ -17,6 +17,7 @@ import { Input, Select } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { Table } from '../../components/ui/Table';
 import { Modal } from '../../components/ui/Modal';
+import { LocationPicker } from '../../components/ui/LocationPicker';
 import styles from './VenuesList.module.css';
 
 export const VenuesList: React.FC = () => {
@@ -392,35 +393,27 @@ export const VenuesList: React.FC = () => {
             </option>
           </Select>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <Input
-              label="Latitud (-90 a 90)"
-              type="number"
-              step="any"
-              value={formLat}
-              onChange={e => setFormLat(e.target.value)}
-              placeholder="-13.5186"
-              required
-            />
-            <Input
-              label="Longitud (-180 a 180)"
-              type="number"
-              step="any"
-              value={formLng}
-              onChange={e => setFormLng(e.target.value)}
-              placeholder="-71.9839"
-              required
-            />
-          </div>
+          <LocationPicker
+            lat={formLat}
+            lng={formLng}
+            radiusMeters={parseInt(formRadio, 10) || 80}
+            onChange={(newLat, newLng, suggestedAddress) => {
+              setFormLat(newLat);
+              setFormLng(newLng);
+              if (suggestedAddress && !formDireccion.trim()) {
+                setFormDireccion(suggestedAddress);
+              }
+            }}
+          />
 
           <Input
-            label="Radio geocerca (metros)"
+            label="Radio de asistencia permitida (metros)"
             type="number"
             min="10"
             max="5000"
             value={formRadio}
             onChange={e => setFormRadio(e.target.value)}
-            helper="Estándar EDUCCA para validación Haversine: 80 m"
+            helper="Distancia máxima desde el punto elegido para registrar asistencia (recomendado: 80 m)"
             required
           />
         </form>
