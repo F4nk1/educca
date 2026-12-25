@@ -22,6 +22,10 @@ INSERT INTO permiso (clave, descripcion) VALUES
     ('asistencias:checkin_qr', 'Registrar asistencia presencial con QR y GPS y consultar historial propio'),
     ('archivos:subir', 'Adjuntar evidencias, actas y material didáctico a sesiones'),
     ('reportes:exportar', 'Exportar reportes consolidados EDUCCA'),
-    ('arco:gestionar', 'Gestionar exportación y anonimización de datos personales conforme a la LPDP (ARCO)')
+    ('arco:gestionar', 'Gestionar exportación y anonimización de datos personales conforme a la LPDP (ARCO)'),
+    ('certificados:descargar', 'Consultar y descargar certificados PDF propios de sesiones aprobadas'),
+    ('certificados:revocar', 'Revocar certificados emitidos por observación administrativa'),
+    ('evaluaciones:gestionar', 'Configurar evaluaciones en línea y consultar resultados por taller'),
+    ('evaluaciones:rendir', 'Consultar y rendir evaluaciones en línea de talleres con asistencia')
 ON CONFLICT (clave) DO UPDATE SET
     descripcion = EXCLUDED.descripcion;

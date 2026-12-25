@@ -41,6 +41,11 @@ services:
       QR_SECRET: ${QR_SECRET:-super_secret_qr_hmac_key_educca_2026}
       QR_TTL_SECONDS: ${QR_TTL_SECONDS:-300}
       PRIVACY_POLICY_VERSION: ${PRIVACY_POLICY_VERSION:-v1.0-2026}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-https://educca.cocorium.online}
+      CERT_MIN_GRADE: ${CERT_MIN_GRADE:-14.0}
+      UPLOADS_DIR: /app/uploads
+    volumes:
+      - educca_uploads:/app/uploads
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     depends_on:
@@ -83,3 +88,4 @@ services:
 
 volumes:
   educca_pgdata:
+  educca_uploads:

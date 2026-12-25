@@ -43,10 +43,11 @@ func (s *Server) buildHandler() http.Handler {
 
 	api := router.PathPrefix("/api/v1").Subrouter()
 
-	// Public auth & self-registration routes
+	// Public auth, self-registration & certificate verification routes
 	api.HandleFunc("/login", s.login).Methods(http.MethodPost)
 	api.HandleFunc("/refresh", s.refreshToken).Methods(http.MethodPost)
 	api.HandleFunc("/register", s.register).Methods(http.MethodPost)
+	api.HandleFunc("/certificados/verificar/{codigo}", s.verificarCertificado).Methods(http.MethodGet)
 
 	// Protected routes
 	protected := api.NewRoute().Subrouter()
@@ -130,9 +131,26 @@ func (s *Server) buildHandler() http.Handler {
 
 	protected.HandleFunc("/sesiones/{id}/archivos", s.listArchivosSesion).Methods(http.MethodGet)
 	protected.HandleFunc("/sesiones/{id}/archivos", s.createArchivoSesion).Methods(http.MethodPost)
+	protected.HandleFunc("/sesiones/{id}/archivos/upload", s.uploadArchivoSesion).Methods(http.MethodPost)
+	protected.HandleFunc("/sesiones/{id}/archivos/{archivo_id}", s.updateArchivoSesion).Methods(http.MethodPut)
+	protected.HandleFunc("/sesiones/{id}/archivos/{archivo_id}/descargar", s.downloadArchivoSesion).Methods(http.MethodGet)
 	protected.HandleFunc("/sesiones/{id}/archivos/{archivo_id}", s.deleteArchivoSesion).Methods(http.MethodDelete)
+	protected.HandleFunc("/mi/materiales", s.listMyMateriales).Methods(http.MethodGet)
 
 	protected.HandleFunc("/reportes/metas", s.getReporteAvanceMetas).Methods(http.MethodGet)
+
+	// Certificados PDF verificables (RF-09)
+	protected.HandleFunc("/certificados", s.listCertificadosCoordinador).Methods(http.MethodGet)
+	protected.HandleFunc("/mi/certificados", s.listMisCertificados).Methods(http.MethodGet)
+	protected.HandleFunc("/sesiones/{id}/certificado/pdf", s.downloadCertificadoPDF).Methods(http.MethodGet)
+	protected.HandleFunc("/certificados/{id}/revocar", s.revocarCertificado).Methods(http.MethodPatch)
+
+	// Evaluaciones en línea (RF-08)
+	protected.HandleFunc("/sesiones/{id}/evaluacion", s.getEvaluacionSesion).Methods(http.MethodGet)
+	protected.HandleFunc("/sesiones/{id}/evaluacion", s.upsertEvaluacionSesion).Methods(http.MethodPut)
+	protected.HandleFunc("/sesiones/{id}/evaluacion/intentos", s.submitEvaluacionIntento).Methods(http.MethodPost)
+	protected.HandleFunc("/sesiones/{id}/evaluacion/resultados", s.listResultadosEvaluacion).Methods(http.MethodGet)
+	protected.HandleFunc("/mi/evaluaciones", s.listMisEvaluaciones).Methods(http.MethodGet)
 
 	var allowedOrigins []string
 	if s.Config != nil {

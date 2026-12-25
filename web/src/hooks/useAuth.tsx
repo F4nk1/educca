@@ -6,6 +6,7 @@ import { apiClient } from '../services/apiClient';
 interface AuthContextType {
   user: User | null;
   role: UserRole;
+  isAdmin: boolean;
   isCoordinator: boolean;
   isTrainer: boolean;
   isReadOnly: boolean;
@@ -70,6 +71,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const role: UserRole = user ? user.rol : 'consulta';
 
+  const isAdmin = Boolean(
+    user && (user.rol === 'admin' || user.roles?.includes('admin'))
+  );
+
   const isCoordinator = Boolean(
     user &&
       (user.rol === 'admin' ||
@@ -117,6 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         role,
+        isAdmin,
         isCoordinator,
         isTrainer,
         isReadOnly,

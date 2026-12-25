@@ -206,16 +206,24 @@ CREATE TABLE IF NOT EXISTS asistencia (
 
 -- ==============================================================================
 -- Tabla: archivo_sesion
--- Descripción: Evidencias y documentos asociados a cada sesión
+-- Descripción: Evidencias, guías prácticas, manuales y enlaces asociados a cada sesión
 -- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS archivo_sesion (
-    id          BIGSERIAL PRIMARY KEY,
-    sesion_id   BIGINT NOT NULL REFERENCES sesion(id) ON DELETE CASCADE,
-    tipo        VARCHAR(25) NOT NULL CHECK (tipo IN (
-                    'FOTO_EVIDENCIA', 'PADRON_FIRMADO', 'ACTA', 'MATERIAL_DIDACTICO'
-                )),
-    url_archivo TEXT NOT NULL
+    id             BIGSERIAL PRIMARY KEY,
+    sesion_id      BIGINT NOT NULL REFERENCES sesion(id) ON DELETE CASCADE,
+    tipo           VARCHAR(25) NOT NULL CHECK (tipo IN (
+                       'FOTO_EVIDENCIA', 'PADRON_FIRMADO', 'ACTA', 'MATERIAL_DIDACTICO'
+                   )),
+    titulo         VARCHAR(150) NOT NULL DEFAULT '',
+    descripcion    TEXT,
+    origen         VARCHAR(10) NOT NULL DEFAULT 'ENLACE' CHECK (origen IN ('ARCHIVO', 'ENLACE')),
+    url_archivo    TEXT NOT NULL,
+    nombre_archivo VARCHAR(255),
+    mime_type      VARCHAR(100),
+    tamano_bytes   BIGINT CHECK (tamano_bytes IS NULL OR tamano_bytes >= 0),
+    creado_en      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_archivo_sesion_sesion_id ON archivo_sesion(sesion_id);
@@ -239,6 +247,129 @@ CREATE TABLE IF NOT EXISTS inscripcion (
 
 CREATE INDEX IF NOT EXISTS idx_inscripcion_sesion_estado ON inscripcion(sesion_id, estado);
 CREATE INDEX IF NOT EXISTS idx_inscripcion_persona_id ON inscripcion(persona_id);
+
+
+-- ==============================================================================
+-- Tabla: certificado
+-- Descripción: Registro inmutable de certificados emitidos por sesión y persona
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS certificado (
+    id                  BIGSERIAL PRIMARY KEY,
+    sesion_id           BIGINT NOT NULL REFERENCES sesion(id) ON DELETE RESTRICT,
+    persona_id          BIGINT NOT NULL REFERENCES persona(id) ON DELETE RESTRICT,
+    codigo_verificacion VARCHAR(32) NOT NULL UNIQUE,
+    calificacion_final  NUMERIC(4, 2) NOT NULL CHECK (calificacion_final >= 0 AND calificacion_final <= 20),
+    emitido_en          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    estado              VARCHAR(15) NOT NULL DEFAULT 'VIGENTE' CHECK (estado IN (
+                            'VIGENTE', 'REVOCADO'
+                        )),
+    motivo_revocacion   TEXT,
+    UNIQUE (sesion_id, persona_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_certificado_persona_id ON certificado(persona_id);
+CREATE INDEX IF NOT EXISTS idx_certificado_codigo ON certificado(codigo_verificacion);
+
+-- Trigger de inmutabilidad: impide DELETE y protege campos clave contra UPDATE
+CREATE OR REPLACE FUNCTION fn_certificado_inmutable()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'Los certificados son inmutables y no pueden eliminarse; utilice revocacion'
+            USING ERRCODE = 'P0001';
+    END IF;
+
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.id IS DISTINCT FROM OLD.id
+           OR NEW.sesion_id IS DISTINCT FROM OLD.sesion_id
+           OR NEW.persona_id IS DISTINCT FROM OLD.persona_id
+           OR NEW.codigo_verificacion IS DISTINCT FROM OLD.codigo_verificacion
+           OR NEW.calificacion_final IS DISTINCT FROM OLD.calificacion_final
+           OR NEW.emitido_en IS DISTINCT FROM OLD.emitido_en THEN
+            RAISE EXCEPTION 'No se pueden modificar los datos inmutables del certificado'
+                USING ERRCODE = 'P0001';
+        END IF;
+
+        IF OLD.estado = 'REVOCADO' AND NEW.estado = 'VIGENTE' THEN
+            RAISE EXCEPTION 'Un certificado revocado no puede reactivarse'
+                USING ERRCODE = 'P0001';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_certificado_inmutable ON certificado;
+CREATE TRIGGER trg_certificado_inmutable
+BEFORE UPDATE OR DELETE ON certificado
+FOR EACH ROW
+EXECUTE FUNCTION fn_certificado_inmutable();
+
+
+-- ==============================================================================
+-- Tablas: Evaluaciones en línea con calificación automática (RF-08)
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS evaluacion (
+    id               BIGSERIAL PRIMARY KEY,
+    sesion_id        BIGINT NOT NULL UNIQUE REFERENCES sesion(id) ON DELETE CASCADE,
+    titulo           VARCHAR(150) NOT NULL,
+    instrucciones    TEXT,
+    nota_minima      NUMERIC(4, 2) NOT NULL DEFAULT 14.00 CHECK (nota_minima >= 0 AND nota_minima <= 20),
+    max_intentos     SMALLINT NOT NULL DEFAULT 2 CHECK (max_intentos >= 1 AND max_intentos <= 10),
+    habilitada_desde TIMESTAMPTZ,
+    habilitada_hasta TIMESTAMPTZ,
+    activa           BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (habilitada_desde IS NULL OR habilitada_hasta IS NULL OR habilitada_hasta > habilitada_desde)
+);
+
+CREATE TABLE IF NOT EXISTS evaluacion_pregunta (
+    id            BIGSERIAL PRIMARY KEY,
+    evaluacion_id BIGINT NOT NULL REFERENCES evaluacion(id) ON DELETE CASCADE,
+    enunciado     TEXT NOT NULL,
+    puntaje       NUMERIC(5, 2) NOT NULL DEFAULT 1.00 CHECK (puntaje > 0),
+    orden         SMALLINT NOT NULL DEFAULT 1 CHECK (orden >= 1)
+);
+
+CREATE INDEX IF NOT EXISTS idx_evaluacion_pregunta_eval_id ON evaluacion_pregunta(evaluacion_id);
+
+CREATE TABLE IF NOT EXISTS evaluacion_opcion (
+    id          BIGSERIAL PRIMARY KEY,
+    pregunta_id BIGINT NOT NULL REFERENCES evaluacion_pregunta(id) ON DELETE CASCADE,
+    texto       VARCHAR(300) NOT NULL,
+    es_correcta BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX IF NOT EXISTS idx_evaluacion_opcion_pregunta_id ON evaluacion_opcion(pregunta_id);
+
+CREATE TABLE IF NOT EXISTS evaluacion_intento (
+    id               BIGSERIAL PRIMARY KEY,
+    evaluacion_id    BIGINT NOT NULL REFERENCES evaluacion(id) ON DELETE CASCADE,
+    persona_id       BIGINT NOT NULL REFERENCES persona(id) ON DELETE RESTRICT,
+    numero_intento   SMALLINT NOT NULL CHECK (numero_intento >= 1),
+    puntaje_obtenido NUMERIC(6, 2) NOT NULL CHECK (puntaje_obtenido >= 0),
+    puntaje_total    NUMERIC(6, 2) NOT NULL CHECK (puntaje_total > 0),
+    calificacion     NUMERIC(4, 2) NOT NULL CHECK (calificacion >= 0 AND calificacion <= 20),
+    aprobado         BOOLEAN NOT NULL,
+    enviado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (evaluacion_id, persona_id, numero_intento)
+);
+
+CREATE INDEX IF NOT EXISTS idx_evaluacion_intento_eval_persona ON evaluacion_intento(evaluacion_id, persona_id);
+
+CREATE TABLE IF NOT EXISTS evaluacion_respuesta (
+    intento_id  BIGINT NOT NULL REFERENCES evaluacion_intento(id) ON DELETE CASCADE,
+    pregunta_id BIGINT NOT NULL REFERENCES evaluacion_pregunta(id) ON DELETE CASCADE,
+    opcion_id   BIGINT REFERENCES evaluacion_opcion(id) ON DELETE SET NULL,
+    es_correcta BOOLEAN NOT NULL,
+    PRIMARY KEY (intento_id, pregunta_id)
+);
 
 -- ================= FUNCIONES =================
 
@@ -1531,15 +1662,23 @@ $$;
 
 
 -- ==============================================================================
--- Funciones: Archivo de Sesion
+-- Funciones: Archivo y Material Didáctico de Sesión (RF-04)
 -- ==============================================================================
 
 CREATE OR REPLACE FUNCTION fn_archivo_sesion_listar(p_sesion_id BIGINT)
 RETURNS TABLE (
-    id          BIGINT,
-    sesion_id   BIGINT,
-    tipo        VARCHAR,
-    url_archivo TEXT
+    id             BIGINT,
+    sesion_id      BIGINT,
+    tipo           VARCHAR,
+    titulo         VARCHAR,
+    descripcion    TEXT,
+    origen         VARCHAR,
+    url_archivo    TEXT,
+    nombre_archivo VARCHAR,
+    mime_type      VARCHAR,
+    tamano_bytes   BIGINT,
+    creado_en      TIMESTAMPTZ,
+    actualizado_en TIMESTAMPTZ
 )
 LANGUAGE plpgsql
 STABLE
@@ -1550,17 +1689,73 @@ BEGIN
     END IF;
 
     RETURN QUERY
-    SELECT a.id, a.sesion_id, a.tipo, a.url_archivo
+    SELECT
+        a.id,
+        a.sesion_id,
+        a.tipo,
+        a.titulo,
+        a.descripcion,
+        a.origen,
+        a.url_archivo,
+        a.nombre_archivo,
+        a.mime_type,
+        a.tamano_bytes,
+        a.creado_en,
+        a.actualizado_en
     FROM archivo_sesion a
     WHERE a.sesion_id = p_sesion_id
-    ORDER BY a.id;
+    ORDER BY a.creado_en DESC, a.id DESC;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_archivo_sesion_obtener(p_id BIGINT, p_sesion_id BIGINT)
+RETURNS TABLE (
+    id             BIGINT,
+    sesion_id      BIGINT,
+    tipo           VARCHAR,
+    titulo         VARCHAR,
+    descripcion    TEXT,
+    origen         VARCHAR,
+    url_archivo    TEXT,
+    nombre_archivo VARCHAR,
+    mime_type      VARCHAR,
+    tamano_bytes   BIGINT,
+    creado_en      TIMESTAMPTZ,
+    actualizado_en TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        a.id,
+        a.sesion_id,
+        a.tipo,
+        a.titulo,
+        a.descripcion,
+        a.origen,
+        a.url_archivo,
+        a.nombre_archivo,
+        a.mime_type,
+        a.tamano_bytes,
+        a.creado_en,
+        a.actualizado_en
+    FROM archivo_sesion a
+    WHERE a.id = p_id AND a.sesion_id = p_sesion_id;
 END;
 $$;
 
 CREATE OR REPLACE FUNCTION fn_archivo_sesion_crear(
-    p_sesion_id   BIGINT,
-    p_tipo        VARCHAR,
-    p_url_archivo TEXT
+    p_sesion_id      BIGINT,
+    p_tipo           VARCHAR,
+    p_titulo         VARCHAR,
+    p_descripcion    TEXT,
+    p_origen         VARCHAR,
+    p_url_archivo    TEXT,
+    p_nombre_archivo VARCHAR,
+    p_mime_type      VARCHAR,
+    p_tamano_bytes   BIGINT
 )
 RETURNS BIGINT
 LANGUAGE plpgsql
@@ -1575,14 +1770,65 @@ BEGIN
     END IF;
 
     IF v_estado IN ('VALIDADA', 'CANCELADA') THEN
-        RAISE EXCEPTION 'No se puede adjuntar archivos a una sesion en estado %', v_estado USING ERRCODE = 'P0001';
+        RAISE EXCEPTION 'No se pueden agregar materiales a un taller cerrado o cancelado' USING ERRCODE = 'P0001';
     END IF;
 
-    INSERT INTO archivo_sesion (sesion_id, tipo, url_archivo)
-    VALUES (p_sesion_id, p_tipo, p_url_archivo)
+    INSERT INTO archivo_sesion (
+        sesion_id, tipo, titulo, descripcion, origen,
+        url_archivo, nombre_archivo, mime_type, tamano_bytes
+    )
+    VALUES (
+        p_sesion_id, p_tipo, COALESCE(TRIM(p_titulo), ''), NULLIF(TRIM(COALESCE(p_descripcion, '')), ''),
+        p_origen, p_url_archivo, p_nombre_archivo, p_mime_type, p_tamano_bytes
+    )
     RETURNING id INTO v_id;
 
     RETURN v_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_archivo_sesion_actualizar(
+    p_id          BIGINT,
+    p_sesion_id   BIGINT,
+    p_tipo        VARCHAR,
+    p_titulo      VARCHAR,
+    p_descripcion TEXT,
+    p_url_archivo TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_estado VARCHAR(20);
+    v_origen VARCHAR(10);
+BEGIN
+    SELECT estado INTO v_estado FROM sesion WHERE id = p_sesion_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Sesion no encontrada' USING ERRCODE = 'P0002';
+    END IF;
+
+    IF v_estado IN ('VALIDADA', 'CANCELADA') THEN
+        RAISE EXCEPTION 'No se pueden editar materiales de un taller cerrado o cancelado' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT origen INTO v_origen FROM archivo_sesion WHERE id = p_id AND sesion_id = p_sesion_id;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    UPDATE archivo_sesion
+    SET tipo = p_tipo,
+        titulo = COALESCE(NULLIF(TRIM(p_titulo), ''), titulo),
+        descripcion = NULLIF(TRIM(COALESCE(p_descripcion, '')), ''),
+        url_archivo = CASE
+            WHEN v_origen = 'ENLACE' AND NULLIF(TRIM(COALESCE(p_url_archivo, '')), '') IS NOT NULL
+                THEN TRIM(p_url_archivo)
+            ELSE url_archivo
+        END,
+        actualizado_en = NOW()
+    WHERE id = p_id AND sesion_id = p_sesion_id;
+
+    RETURN FOUND;
 END;
 $$;
 
@@ -1599,11 +1845,62 @@ BEGIN
     END IF;
 
     IF v_estado IN ('VALIDADA', 'CANCELADA') THEN
-        RAISE EXCEPTION 'No se puede eliminar archivos de una sesion en estado %', v_estado USING ERRCODE = 'P0001';
+        RAISE EXCEPTION 'No se pueden retirar materiales de un taller cerrado o cancelado' USING ERRCODE = 'P0001';
     END IF;
 
     DELETE FROM archivo_sesion WHERE id = p_id AND sesion_id = p_sesion_id;
     RETURN FOUND;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_archivo_sesion_listar_por_persona(p_persona_id BIGINT)
+RETURNS TABLE (
+    id                  BIGINT,
+    sesion_id           BIGINT,
+    sesion_titulo       VARCHAR,
+    organizacion_nombre VARCHAR,
+    fecha_inicio        TIMESTAMPTZ,
+    tipo                VARCHAR,
+    titulo              VARCHAR,
+    descripcion         TEXT,
+    origen              VARCHAR,
+    url_archivo         TEXT,
+    nombre_archivo      VARCHAR,
+    mime_type           VARCHAR,
+    tamano_bytes        BIGINT,
+    creado_en           TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+    RETURN QUERY
+    WITH sesiones_persona AS (
+        SELECT i.sesion_id FROM inscripcion i WHERE i.persona_id = p_persona_id
+        UNION
+        SELECT a.sesion_id FROM asistencia a WHERE a.persona_id = p_persona_id
+    )
+    SELECT
+        ar.id,
+        s.id,
+        s.titulo,
+        COALESCE(o.nombre, 'Virtual'),
+        s.fecha_inicio,
+        ar.tipo,
+        ar.titulo,
+        ar.descripcion,
+        ar.origen,
+        ar.url_archivo,
+        ar.nombre_archivo,
+        ar.mime_type,
+        ar.tamano_bytes,
+        ar.creado_en
+    FROM sesiones_persona sp
+    JOIN sesion s ON s.id = sp.sesion_id
+    LEFT JOIN organizacion o ON o.id = s.organizacion_id
+    JOIN archivo_sesion ar ON ar.sesion_id = s.id
+    WHERE ar.tipo = 'MATERIAL_DIDACTICO'
+    ORDER BY s.fecha_inicio DESC, ar.creado_en DESC;
 END;
 $$;
 
@@ -1818,6 +2115,385 @@ AS $$
     ORDER BY s.fecha_inicio DESC, i.id DESC;
 $$;
 
+
+-- ==============================================================================
+-- Funciones: Certificados PDF verificables (RF-09)
+-- ==============================================================================
+
+CREATE OR REPLACE FUNCTION fn_certificado_emitir(
+    p_sesion_id    BIGINT,
+    p_persona_id   BIGINT,
+    p_nota_minima  NUMERIC(4, 2),
+    p_codigo_nuevo VARCHAR(32)
+)
+RETURNS TABLE (
+    id                  BIGINT,
+    sesion_id           BIGINT,
+    persona_id          BIGINT,
+    codigo_verificacion VARCHAR,
+    calificacion_final  NUMERIC,
+    emitido_en          TIMESTAMPTZ,
+    estado              VARCHAR,
+    motivo_revocacion   TEXT,
+    nombres             VARCHAR,
+    apellidos           VARCHAR,
+    sesion_titulo       VARCHAR,
+    eje_tematico        VARCHAR,
+    modalidad           VARCHAR,
+    organizacion_nombre VARCHAR,
+    fecha_inicio        TIMESTAMPTZ,
+    duracion_minutos    SMALLINT
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_cert_id      BIGINT;
+    v_sesion_est   VARCHAR(20);
+    v_calificacion NUMERIC(4, 2);
+BEGIN
+    -- Idempotencia: si ya fue emitido, retornar el registro existente sin crear otro
+    SELECT c.id INTO v_cert_id
+    FROM certificado c
+    WHERE c.sesion_id = p_sesion_id AND c.persona_id = p_persona_id;
+
+    IF NOT FOUND THEN
+        SELECT s.estado INTO v_sesion_est
+        FROM sesion s
+        WHERE s.id = p_sesion_id;
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Sesion no encontrada' USING ERRCODE = 'P0002';
+        END IF;
+
+        IF v_sesion_est <> 'VALIDADA' THEN
+            RAISE EXCEPTION 'El certificado solo se habilita cuando la sesion esta VALIDADA (estado actual: %)', v_sesion_est
+                USING ERRCODE = 'P0001';
+        END IF;
+
+        SELECT a.calificacion INTO v_calificacion
+        FROM asistencia a
+        WHERE a.sesion_id = p_sesion_id AND a.persona_id = p_persona_id;
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'El participante no registra asistencia en esta sesion'
+                USING ERRCODE = 'P0001';
+        END IF;
+
+        IF v_calificacion IS NULL THEN
+            RAISE EXCEPTION 'El participante aun no tiene calificacion registrada en esta sesion'
+                USING ERRCODE = 'P0001';
+        END IF;
+
+        IF v_calificacion < p_nota_minima THEN
+            RAISE EXCEPTION 'La calificacion obtenida (%) no alcanza la nota minima aprobatoria (%)', v_calificacion, p_nota_minima
+                USING ERRCODE = 'P0001';
+        END IF;
+
+        INSERT INTO certificado (sesion_id, persona_id, codigo_verificacion, calificacion_final)
+        VALUES (p_sesion_id, p_persona_id, p_codigo_nuevo, v_calificacion)
+        ON CONFLICT (sesion_id, persona_id) DO NOTHING
+        RETURNING certificado.id INTO v_cert_id;
+
+        IF v_cert_id IS NULL THEN
+            SELECT c.id INTO v_cert_id
+            FROM certificado c
+            WHERE c.sesion_id = p_sesion_id AND c.persona_id = p_persona_id;
+        END IF;
+    END IF;
+
+    RETURN QUERY
+    SELECT
+        c.id,
+        c.sesion_id,
+        c.persona_id,
+        c.codigo_verificacion,
+        c.calificacion_final,
+        c.emitido_en,
+        c.estado,
+        c.motivo_revocacion,
+        p.nombres,
+        p.apellidos,
+        s.titulo,
+        s.eje_tematico,
+        s.modalidad,
+        COALESCE(o.nombre, 'Modalidad Virtual'),
+        s.fecha_inicio,
+        s.duracion_minutos
+    FROM certificado c
+    JOIN persona p ON p.id = c.persona_id
+    JOIN sesion s ON s.id = c.sesion_id
+    LEFT JOIN organizacion o ON o.id = s.organizacion_id
+    WHERE c.id = v_cert_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_certificado_listar_por_persona(
+    p_persona_id  BIGINT,
+    p_nota_minima NUMERIC(4, 2)
+)
+RETURNS TABLE (
+    sesion_id           BIGINT,
+    sesion_titulo       VARCHAR,
+    eje_tematico        VARCHAR,
+    modalidad           VARCHAR,
+    organizacion_nombre VARCHAR,
+    fecha_inicio        TIMESTAMPTZ,
+    duracion_minutos    SMALLINT,
+    sesion_estado       VARCHAR,
+    tiene_asistencia    BOOLEAN,
+    calificacion        NUMERIC,
+    nota_minima         NUMERIC,
+    habilitado          BOOLEAN,
+    motivo_no_habilitado TEXT,
+    certificado_id      BIGINT,
+    codigo_verificacion VARCHAR,
+    certificado_estado  VARCHAR,
+    emitido_en          TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+    RETURN QUERY
+    WITH sesiones_persona AS (
+        SELECT i.sesion_id FROM inscripcion i WHERE i.persona_id = p_persona_id
+        UNION
+        SELECT a.sesion_id FROM asistencia a WHERE a.persona_id = p_persona_id
+        UNION
+        SELECT c.sesion_id FROM certificado c WHERE c.persona_id = p_persona_id
+    )
+    SELECT
+        s.id,
+        s.titulo,
+        s.eje_tematico,
+        s.modalidad,
+        COALESCE(o.nombre, 'Modalidad Virtual'),
+        s.fecha_inicio,
+        s.duracion_minutos,
+        s.estado,
+        (a.persona_id IS NOT NULL) AS tiene_asistencia,
+        COALESCE(c.calificacion_final, a.calificacion) AS calificacion,
+        p_nota_minima AS nota_minima,
+        (
+            (c.id IS NOT NULL AND c.estado = 'VIGENTE')
+            OR (
+                c.id IS NULL
+                AND s.estado = 'VALIDADA'
+                AND a.persona_id IS NOT NULL
+                AND a.calificacion IS NOT NULL
+                AND a.calificacion >= p_nota_minima
+            )
+        ) AS habilitado,
+        CASE
+            WHEN c.id IS NOT NULL AND c.estado = 'REVOCADO' THEN 'Certificado revocado'
+            WHEN c.id IS NOT NULL THEN ''
+            WHEN s.estado = 'CANCELADA' THEN 'Sesion cancelada'
+            WHEN s.estado <> 'VALIDADA' THEN 'Sesion pendiente de validacion por el coordinador'
+            WHEN a.persona_id IS NULL THEN 'Asistencia no registrada en esta sesion'
+            WHEN a.calificacion IS NULL THEN 'Evaluacion pendiente de calificacion'
+            WHEN a.calificacion < p_nota_minima THEN
+                'Nota por debajo del mínimo para aprobar (' || TO_CHAR(a.calificacion, 'FM90.00') || ' de 20)'
+            ELSE ''
+        END AS motivo_no_habilitado,
+        c.id,
+        c.codigo_verificacion,
+        c.estado,
+        c.emitido_en
+    FROM sesiones_persona sp
+    JOIN sesion s ON s.id = sp.sesion_id
+    LEFT JOIN organizacion o ON o.id = s.organizacion_id
+    LEFT JOIN asistencia a ON a.sesion_id = s.id AND a.persona_id = p_persona_id
+    LEFT JOIN certificado c ON c.sesion_id = s.id AND c.persona_id = p_persona_id
+    ORDER BY s.fecha_inicio DESC, s.id DESC;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_certificado_listar_todos(
+    p_nota_minima NUMERIC(4, 2)
+)
+RETURNS TABLE (
+    sesion_id            BIGINT,
+    persona_id           BIGINT,
+    participante_nombre  TEXT,
+    participante_dni     VARCHAR,
+    sesion_titulo        VARCHAR,
+    eje_tematico         VARCHAR,
+    modalidad            VARCHAR,
+    organizacion_nombre  VARCHAR,
+    fecha_inicio         TIMESTAMPTZ,
+    duracion_minutos     SMALLINT,
+    sesion_estado        VARCHAR,
+    tiene_asistencia     BOOLEAN,
+    calificacion         NUMERIC,
+    nota_minima          NUMERIC,
+    habilitado           BOOLEAN,
+    motivo_no_habilitado TEXT,
+    certificado_id       BIGINT,
+    codigo_verificacion  VARCHAR,
+    certificado_estado   VARCHAR,
+    emitido_en           TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+    RETURN QUERY
+    WITH registros AS (
+        SELECT i.sesion_id, i.persona_id FROM inscripcion i
+        UNION
+        SELECT a.sesion_id, a.persona_id FROM asistencia a
+        UNION
+        SELECT c.sesion_id, c.persona_id FROM certificado c
+    )
+    SELECT
+        s.id,
+        p.id,
+        CASE
+            WHEN p.anonimizado THEN 'Participante retirado'
+            ELSE TRIM(p.nombres || ' ' || p.apellidos)
+        END AS participante_nombre,
+        p.dni,
+        s.titulo,
+        s.eje_tematico,
+        s.modalidad,
+        COALESCE(o.nombre, 'Virtual'),
+        s.fecha_inicio,
+        s.duracion_minutos,
+        s.estado,
+        (a.persona_id IS NOT NULL) AS tiene_asistencia,
+        COALESCE(c.calificacion_final, a.calificacion) AS calificacion,
+        p_nota_minima AS nota_minima,
+        (
+            (c.id IS NOT NULL AND c.estado = 'VIGENTE')
+            OR (
+                c.id IS NULL
+                AND s.estado = 'VALIDADA'
+                AND a.persona_id IS NOT NULL
+                AND a.calificacion IS NOT NULL
+                AND a.calificacion >= p_nota_minima
+            )
+        ) AS habilitado,
+        CASE
+            WHEN c.id IS NOT NULL AND c.estado = 'REVOCADO' THEN 'Constancia anulada'
+            WHEN c.id IS NOT NULL THEN ''
+            WHEN s.estado = 'CANCELADA' THEN 'Taller cancelado'
+            WHEN s.estado <> 'VALIDADA' THEN 'Falta confirmar el cierre del taller'
+            WHEN a.persona_id IS NULL THEN 'Sin asistencia registrada'
+            WHEN a.calificacion IS NULL THEN 'Falta registrar la nota'
+            WHEN a.calificacion < p_nota_minima THEN
+                'Nota por debajo del mínimo (' || TO_CHAR(a.calificacion, 'FM90.00') || ' de 20)'
+            ELSE ''
+        END AS motivo_no_habilitado,
+        c.id,
+        c.codigo_verificacion,
+        c.estado,
+        c.emitido_en
+    FROM registros r
+    JOIN sesion s ON s.id = r.sesion_id
+    JOIN persona p ON p.id = r.persona_id
+    LEFT JOIN organizacion o ON o.id = s.organizacion_id
+    LEFT JOIN asistencia a ON a.sesion_id = s.id AND a.persona_id = p.id
+    LEFT JOIN certificado c ON c.sesion_id = s.id AND c.persona_id = p.id
+    ORDER BY s.fecha_inicio DESC, participante_nombre ASC;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_certificado_listar_por_responsable(
+    p_responsable_id BIGINT,
+    p_nota_minima    NUMERIC(4, 2)
+)
+RETURNS TABLE (
+    sesion_id            BIGINT,
+    persona_id           BIGINT,
+    participante_nombre  TEXT,
+    participante_dni     VARCHAR,
+    sesion_titulo        VARCHAR,
+    eje_tematico         VARCHAR,
+    modalidad            VARCHAR,
+    organizacion_nombre  VARCHAR,
+    fecha_inicio         TIMESTAMPTZ,
+    duracion_minutos     SMALLINT,
+    sesion_estado        VARCHAR,
+    tiene_asistencia     BOOLEAN,
+    calificacion         NUMERIC,
+    nota_minima          NUMERIC,
+    habilitado           BOOLEAN,
+    motivo_no_habilitado TEXT,
+    certificado_id       BIGINT,
+    codigo_verificacion  VARCHAR,
+    certificado_estado   VARCHAR,
+    emitido_en           TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT t.*
+    FROM fn_certificado_listar_todos(p_nota_minima) t
+    JOIN sesion s ON s.id = t.sesion_id
+    WHERE s.responsable_id = p_responsable_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_certificado_verificar(p_codigo VARCHAR)
+RETURNS TABLE (
+    codigo_verificacion VARCHAR,
+    estado              VARCHAR,
+    titular             TEXT,
+    sesion_titulo       VARCHAR,
+    eje_tematico        VARCHAR,
+    modalidad           VARCHAR,
+    organizacion_nombre VARCHAR,
+    fecha_inicio        TIMESTAMPTZ,
+    duracion_minutos    SMALLINT,
+    calificacion_final  NUMERIC,
+    emitido_en          TIMESTAMPTZ,
+    motivo_revocacion   TEXT
+)
+LANGUAGE plpgsql
+STABLE
+AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        c.codigo_verificacion,
+        c.estado,
+        CASE
+            WHEN p.anonimizado THEN 'Titular anonimizado (LPDP)'
+            ELSE TRIM(p.nombres || ' ' || p.apellidos)
+        END AS titular,
+        s.titulo,
+        s.eje_tematico,
+        s.modalidad,
+        COALESCE(o.nombre, 'Modalidad Virtual'),
+        s.fecha_inicio,
+        s.duracion_minutos,
+        c.calificacion_final,
+        c.emitido_en,
+        c.motivo_revocacion
+    FROM certificado c
+    JOIN persona p ON p.id = c.persona_id
+    JOIN sesion s ON s.id = c.sesion_id
+    LEFT JOIN organizacion o ON o.id = s.organizacion_id
+    WHERE UPPER(c.codigo_verificacion) = UPPER(TRIM(p_codigo));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_certificado_revocar(p_id BIGINT, p_motivo TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE certificado
+    SET estado = 'REVOCADO',
+        motivo_revocacion = NULLIF(TRIM(COALESCE(p_motivo, '')), '')
+    WHERE id = p_id AND estado = 'VIGENTE';
+
+    RETURN FOUND;
+END;
+$$;
+
 -- ================= DATOS SEMILLA =================
 
 -- ==============================================================================
@@ -1858,7 +2534,11 @@ INSERT INTO permiso (clave, descripcion) VALUES
     ('asistencias:checkin_qr', 'Registrar asistencia presencial con QR y GPS y consultar historial propio'),
     ('archivos:subir', 'Adjuntar evidencias, actas y material didáctico a sesiones'),
     ('reportes:exportar', 'Exportar reportes consolidados EDUCCA'),
-    ('arco:gestionar', 'Gestionar exportación y anonimización de datos personales conforme a la LPDP (ARCO)')
+    ('arco:gestionar', 'Gestionar exportación y anonimización de datos personales conforme a la LPDP (ARCO)'),
+    ('certificados:descargar', 'Consultar y descargar certificados PDF propios de sesiones aprobadas'),
+    ('certificados:revocar', 'Revocar certificados emitidos por observación administrativa'),
+    ('evaluaciones:gestionar', 'Configurar evaluaciones en línea y consultar resultados por taller'),
+    ('evaluaciones:rendir', 'Consultar y rendir evaluaciones en línea de talleres con asistencia')
 ON CONFLICT (clave) DO UPDATE SET
     descripcion = EXCLUDED.descripcion;
 
@@ -1878,14 +2558,16 @@ INSERT INTO rol_permiso (rol_id, permiso_id)
 SELECT r.id, p.id
 FROM rol r
 JOIN permiso p ON p.clave IN (
-    'personas:leer', 'personas:escribir',
+    'personas:leer',
     'organizaciones:leer', 'organizaciones:escribir',
     'metas:leer', 'metas:escribir',
     'promotores:leer', 'promotores:escribir',
     'sesiones:leer', 'sesiones:crear', 'sesiones:validar', 'sesiones:qr',
     'inscripciones:leer', 'inscripciones:gestionar',
     'asistencias:registrar', 'asistencias:checkin_qr',
-    'archivos:subir', 'reportes:exportar', 'arco:gestionar'
+    'archivos:subir', 'reportes:exportar', 'arco:gestionar',
+    'certificados:descargar', 'certificados:revocar',
+    'evaluaciones:gestionar', 'evaluaciones:rendir'
 )
 WHERE r.nombre = 'coordinador'
 ON CONFLICT (rol_id, permiso_id) DO NOTHING;
@@ -1897,7 +2579,8 @@ JOIN permiso p ON p.clave IN (
     'organizaciones:leer', 'metas:leer', 'promotores:leer',
     'sesiones:leer', 'sesiones:qr',
     'inscripciones:leer',
-    'asistencias:registrar', 'archivos:subir'
+    'asistencias:registrar', 'archivos:subir',
+    'evaluaciones:gestionar'
 )
 WHERE r.nombre = 'capacitador'
 ON CONFLICT (rol_id, permiso_id) DO NOTHING;
@@ -1907,7 +2590,8 @@ SELECT r.id, p.id
 FROM rol r
 JOIN permiso p ON p.clave IN (
     'organizaciones:leer', 'sesiones:leer',
-    'inscripciones:gestionar', 'asistencias:checkin_qr'
+    'inscripciones:gestionar', 'asistencias:checkin_qr',
+    'certificados:descargar', 'evaluaciones:rendir'
 )
 WHERE r.nombre = 'capacitando'
 ON CONFLICT (rol_id, permiso_id) DO NOTHING;
@@ -1925,28 +2609,233 @@ ON CONFLICT (rol_id, permiso_id) DO NOTHING;
 
 -- ==============================================================================
 -- Datos iniciales: persona
--- Contraseña por defecto para usuario semilla: password123 (hash bcrypt)
+-- Contraseña por defecto para cuentas semilla: Educca2026*
+-- Hash generado dinámicamente con pgcrypto (bcrypt cost 10, compatible con Go)
 -- ==============================================================================
 
-INSERT INTO persona (dni, nombres, apellidos, sexo, fecha_nacimiento, telefono, email, password_hash, activo) VALUES
-    ('00000000', 'Admin', 'Principal', 'M', '1990-01-01', '+51999999999', 'admin@educca.gob.pe', '$2a$10$vI8aWBnW3fID.ZQ4/zo1G.q1lRps.9cGLcZEiGDMVr5yUP1KUOYTa', TRUE)
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+INSERT INTO persona (dni, nombres, apellidos, sexo, fecha_nacimiento, telefono, email, password_hash, categoria, activo) VALUES
+    ('00000000', 'Admin',          'Principal',         'M', '1990-01-01', '+51999999999', 'admin@educca.gob.pe',          crypt('Educca2026*', gen_salt('bf', 10)), NULL,          TRUE),
+    ('45892134', 'Juan Carlos',    'Quispe Huamán',     'M', '1988-05-14', '984123456',    'coordinador@educca.gob.pe',    crypt('Educca2026*', gen_salt('bf', 10)), NULL,          TRUE),
+    ('41239876', 'Ana María',      'Flores Valenzuela', 'F', '1991-09-22', '984765432',    'capacitador@educca.gob.pe',    crypt('Educca2026*', gen_salt('bf', 10)), NULL,          TRUE),
+    ('40982314', 'Carlos Alberto', 'Mendoza Roca',      'M', '1986-03-10', '984332211',    'carlos.mendoza@educca.gob.pe', crypt('Educca2026*', gen_salt('bf', 10)), NULL,          TRUE),
+    ('43876521', 'Rosa Elena',     'Cusihuamán Ortiz',  'F', '1993-11-05', '984998877',    'rosa.cusi@educca.gob.pe',      crypt('Educca2026*', gen_salt('bf', 10)), NULL,          TRUE),
+    ('72341908', 'Luis Alberto',   'Condori Puma',      'M', '2001-04-18', '958112233',    'luis.condori@gmail.com',       crypt('Educca2026*', gen_salt('bf', 10)), 'PAJ',         TRUE),
+    ('23984512', 'María Elena',    'Mamani Choque',     'F', '1985-07-30', '974556677',    'maria.mamani@hotmail.com',     crypt('Educca2026*', gen_salt('bf', 10)), 'COMERCIANTE', TRUE),
+    ('44781290', 'Pedro Pablo',    'Ttito Vargas',      'M', '1982-12-12', '984667788',    'pedro.ttito@gmail.com',        crypt('Educca2026*', gen_salt('bf', 10)), 'RECICLADOR',  TRUE),
+    ('71238945', 'Lucía Beatriz',  'Quispe Ccori',      'F', '1997-02-20', '982334455',    'lucia.quispe@gmail.com',       crypt('Educca2026*', gen_salt('bf', 10)), 'PAC',         TRUE),
+    ('73459812', 'Diego Armando',  'Puma Huaraca',      'M', '2003-08-09', '951223344',    'diego.puma@gmail.com',         crypt('Educca2026*', gen_salt('bf', 10)), 'PAJ',         TRUE),
+    ('24567812', 'Carmen Rosa',    'Huanca Alarcón',    'F', '1979-06-25', '984110022',    'carmen.huanca@yahoo.com',      crypt('Educca2026*', gen_salt('bf', 10)), 'COMERCIANTE', TRUE)
 ON CONFLICT (dni) DO UPDATE SET
-    nombres = EXCLUDED.nombres,
+    nombres   = EXCLUDED.nombres,
     apellidos = EXCLUDED.apellidos,
-    telefono = EXCLUDED.telefono,
-    email = EXCLUDED.email,
-    activo = EXCLUDED.activo;
+    telefono  = EXCLUDED.telefono,
+    email     = EXCLUDED.email,
+    categoria = EXCLUDED.categoria,
+    activo    = EXCLUDED.activo;
 
 
 -- ==============================================================================
 -- Datos iniciales: persona_rol
 -- ==============================================================================
 
+-- Administrador principal
 INSERT INTO persona_rol (persona_id, rol_id)
 SELECT p.id, r.id
 FROM persona p
 JOIN rol r ON r.nombre = 'admin'
 WHERE p.dni = '00000000'
 ON CONFLICT (persona_id, rol_id) DO NOTHING;
+
+-- Coordinador
+INSERT INTO persona_rol (persona_id, rol_id)
+SELECT p.id, r.id
+FROM persona p
+JOIN rol r ON r.nombre = 'coordinador'
+WHERE p.dni = '45892134'
+ON CONFLICT (persona_id, rol_id) DO NOTHING;
+
+-- Capacitadores
+INSERT INTO persona_rol (persona_id, rol_id)
+SELECT p.id, r.id
+FROM persona p
+JOIN rol r ON r.nombre = 'capacitador'
+WHERE p.dni IN ('41239876', '40982314', '43876521')
+ON CONFLICT (persona_id, rol_id) DO NOTHING;
+
+-- Capacitandos (participantes)
+INSERT INTO persona_rol (persona_id, rol_id)
+SELECT p.id, r.id
+FROM persona p
+JOIN rol r ON r.nombre = 'capacitando'
+WHERE p.dni IN ('72341908', '23984512', '44781290', '71238945', '73459812', '24567812')
+ON CONFLICT (persona_id, rol_id) DO NOTHING;
+
+
+-- ==============================================================================
+-- Datos iniciales: organizacion (Sedes georreferenciadas EDUCCA Cusco)
+-- ==============================================================================
+
+INSERT INTO organizacion (nombre, tipo, sector_ubicacion, latitud, longitud, radio_metros)
+SELECT v.nombre, v.tipo, v.sector_ubicacion, v.latitud, v.longitud, v.radio_metros
+FROM (VALUES
+    ('Mercado Central San Pedro',                 'MERCADO',             'Calle Cascaparo s/n, Centro Histórico, Cusco',    -13.5186, -71.9839, 80),
+    ('Mercado Mayorista Vinocanchón',             'MERCADO',             'Av. Huayna Cápac s/n, San Jerónimo, Cusco',       -13.5422, -71.8967, 80),
+    ('Centro de Acopio y Valorización Huancaro',  'CENTRO_ACOPIO',       'Recinto Ferial de Huancaro, Santiago, Cusco',     -13.5358, -71.9792, 80),
+    ('Mercado Zonal de Ttio',                     'MERCADO',             'Urb. Ttio s/n, Wanchaq, Cusco',                   -13.5264, -71.9615, 80),
+    ('Planta de Segregación San Sebastián',       'CENTRO_ACOPIO',       'Zona Industrial Larapa, San Sebastián, Cusco',    -13.5312, -71.9324, 80),
+    ('Auditorio Palacio Municipal de Cusco',      'INSTITUCION_PUBLICA', 'Plaza Regocijo s/n, Centro Histórico, Cusco',     -13.5168, -71.9788, 80)
+) AS v(nombre, tipo, sector_ubicacion, latitud, longitud, radio_metros)
+WHERE NOT EXISTS (
+    SELECT 1 FROM organizacion o WHERE o.nombre = v.nombre
+);
+
+
+-- ==============================================================================
+-- Datos iniciales: meta_anual (Metas anuales MINAM 2026)
+-- ==============================================================================
+
+INSERT INTO meta_anual (anio, actividad_minam, indicador, meta_programada, presupuesto) VALUES
+    (2026, 'PAC',     'Comerciantes y vecinos capacitados en segregación y reciclaje', 300, 18500.00),
+    (2026, 'PAJ',     'Promotores ambientales juveniles formados y acreditados',       120, 12000.00),
+    (2026, 'PAE',     'Promotores ambientales escolares capacitados',                  200, 15000.00),
+    (2026, 'CAMPANA', 'Campañas municipales de ecoeficiencia y reciclaje inclusivo',    12, 24000.00)
+ON CONFLICT (anio, actividad_minam, indicador) DO NOTHING;
+
+
+-- ==============================================================================
+-- Datos iniciales: sesion (Talleres y sesiones EDUCCA Cusco)
+-- ==============================================================================
+
+INSERT INTO sesion (meta_anual_id, organizacion_id, responsable_id, titulo, modalidad, eje_tematico, fecha_inicio, duracion_minutos, cupo_maximo, estado)
+SELECT
+    m.id,
+    o.id,
+    p.id,
+    v.titulo,
+    v.modalidad,
+    v.eje_tematico,
+    v.fecha_inicio::TIMESTAMPTZ,
+    v.duracion_minutos,
+    v.cupo_maximo,
+    v.estado
+FROM (VALUES
+    ('PAC', 'Mercado Central San Pedro',                '41239876', 'Segregación de Residuos Sólidos en la Fuente',       'PRESENCIAL', 'SEGREGACION_RECICLA', '2026-11-20 09:00:00-05', 150, 35, 'EJECUTADA'),
+    ('PAC', 'Centro de Acopio y Valorización Huancaro', '40982314', 'Compostaje Comunitario y Manejo de Orgánicos',       'PRESENCIAL', 'COMPOSTAJE',          '2026-11-22 10:00:00-05', 150, 30, 'PROGRAMADA'),
+    ('PAC', 'Mercado Mayorista Vinocanchón',            '43876521', 'Buenas Prácticas Ambientales en Mercados',           'PRESENCIAL', 'GESTION_RESIDUOS',    '2026-11-24 08:30:00-05', 150, 40, 'PROGRAMADA'),
+    ('PAJ', 'Mercado Central San Pedro',                '41239876', 'Formación de Promotores Ambientales Juveniles (PAJ)','PRESENCIAL', 'RECICLAJE_FORMAL',    '2026-11-18 15:00:00-05', 150, 25, 'VALIDADA'),
+    ('PAC', 'Mercado Zonal de Ttio',                    '40982314', 'Ruta del Reciclaje Inclusivo en Wanchaq',            'PRESENCIAL', 'GESTION_RESIDUOS',    '2026-11-27 09:30:00-05', 150, 30, 'PROGRAMADA')
+) AS v(actividad, org_nombre, resp_dni, titulo, modalidad, eje_tematico, fecha_inicio, duracion_minutos, cupo_maximo, estado)
+JOIN meta_anual m ON m.anio = 2026 AND m.actividad_minam = v.actividad
+JOIN organizacion o ON o.nombre = v.org_nombre
+JOIN persona p ON p.dni = v.resp_dni
+WHERE NOT EXISTS (
+    SELECT 1 FROM sesion s WHERE s.titulo = v.titulo
+);
+
+
+-- ==============================================================================
+-- Datos iniciales: asistencia (ejemplos para pruebas de Certificados y Asistencia)
+-- Sesión VALIDADA: "Formación de Promotores Ambientales Juveniles (PAJ)"
+-- Nota mínima aprobatoria para certificado: 14.00 / 20
+-- ==============================================================================
+
+INSERT INTO asistencia (sesion_id, persona_id, participacion, calificacion, metodo_registro, distancia_metros)
+SELECT s.id, p.id, v.participacion, v.calificacion, v.metodo_registro, v.distancia_metros
+FROM (VALUES
+    ('Formación de Promotores Ambientales Juveniles (PAJ)', '72341908', 'ASISTENTE',          17.50, 'QR_GPS', 18.40),
+    ('Formación de Promotores Ambientales Juveniles (PAJ)', '23984512', 'ASISTENTE',          16.00, 'QR_GPS', 24.10),
+    ('Formación de Promotores Ambientales Juveniles (PAJ)', '44781290', 'VOLUNTARIO_REPLICA', 15.00, 'MANUAL', NULL),
+    ('Formación de Promotores Ambientales Juveniles (PAJ)', '71238945', 'ASISTENTE',          12.00, 'QR_GPS', 31.20),
+    ('Segregación de Residuos Sólidos en la Fuente',        '73459812', 'ASISTENTE',          NULL,  'QR_GPS', 15.00),
+    ('Segregación de Residuos Sólidos en la Fuente',        '24567812', 'ASISTENTE',          16.50, 'MANUAL', NULL)
+) AS v(titulo, dni, participacion, calificacion, metodo_registro, distancia_metros)
+JOIN sesion s ON s.titulo = v.titulo
+JOIN persona p ON p.dni = v.dni
+ON CONFLICT (sesion_id, persona_id) DO NOTHING;
+
+
+-- ==============================================================================
+-- Datos iniciales: archivo_sesion (Material educativo de ejemplo)
+-- ==============================================================================
+
+INSERT INTO archivo_sesion (sesion_id, tipo, titulo, descripcion, origen, url_archivo)
+SELECT s.id, v.tipo, v.titulo, v.descripcion, v.origen, v.url_archivo
+FROM (VALUES
+    ('Segregación de Residuos Sólidos en la Fuente',        'MATERIAL_DIDACTICO', 'Guía básica de segregación de residuos',          'Orientaciones prácticas para separar residuos orgánicos, reciclables y no aprovechables.', 'ENLACE', 'https://www.gob.pe/minam'),
+    ('Compostaje Comunitario y Manejo de Orgánicos',        'MATERIAL_DIDACTICO', 'Manual de compostaje domiciliario',               'Paso a paso para aprovechar restos orgánicos en el hogar o mercado.',                       'ENLACE', 'https://www.gob.pe/minam'),
+    ('Formación de Promotores Ambientales Juveniles (PAJ)', 'MATERIAL_DIDACTICO', 'Recursos de educación y ciudadanía ambiental',    'Material complementario del Programa Municipal EDUCCA.',                                    'ENLACE', 'https://www.gob.pe/minam')
+) AS v(sesion_titulo, tipo, titulo, descripcion, origen, url_archivo)
+JOIN sesion s ON s.titulo = v.sesion_titulo
+WHERE NOT EXISTS (
+    SELECT 1 FROM archivo_sesion a WHERE a.sesion_id = s.id AND a.titulo = v.titulo
+);
+
+
+-- ==============================================================================
+-- Datos iniciales: evaluacion (Evaluación de ejemplo lista para probar en vivo)
+-- ==============================================================================
+
+DO $$
+DECLARE
+    v_sesion_id BIGINT;
+    v_eval_id   BIGINT;
+    v_p1        BIGINT;
+    v_p2        BIGINT;
+    v_p3        BIGINT;
+BEGIN
+    SELECT id INTO v_sesion_id
+    FROM sesion
+    WHERE titulo = 'Segregación de Residuos Sólidos en la Fuente'
+    LIMIT 1;
+
+    IF v_sesion_id IS NULL THEN
+        RETURN;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM evaluacion WHERE sesion_id = v_sesion_id) THEN
+        RETURN;
+    END IF;
+
+    INSERT INTO evaluacion (sesion_id, titulo, instrucciones, nota_minima, max_intentos, activa)
+    VALUES (
+        v_sesion_id,
+        'Evaluación de Segregación en la Fuente',
+        'Responde cada pregunta eligiendo una sola opción. Se conserva tu mejor nota.',
+        14.00,
+        2,
+        TRUE
+    )
+    RETURNING id INTO v_eval_id;
+
+    INSERT INTO evaluacion_pregunta (evaluacion_id, enunciado, puntaje, orden)
+    VALUES (v_eval_id, '¿Qué residuos deben ir en el contenedor marrón (orgánicos)?', 1.00, 1)
+    RETURNING id INTO v_p1;
+
+    INSERT INTO evaluacion_opcion (pregunta_id, texto, es_correcta) VALUES
+        (v_p1, 'Restos de frutas, verduras y comida', TRUE),
+        (v_p1, 'Botellas de plástico y latas', FALSE),
+        (v_p1, 'Pilas y baterías usadas', FALSE);
+
+    INSERT INTO evaluacion_pregunta (evaluacion_id, enunciado, puntaje, orden)
+    VALUES (v_eval_id, '¿Cuál es el primer paso para facilitar el reciclaje formal?', 1.00, 2)
+    RETURNING id INTO v_p2;
+
+    INSERT INTO evaluacion_opcion (pregunta_id, texto, es_correcta) VALUES
+        (v_p2, 'Mezclar todos los residuos en una sola bolsa', FALSE),
+        (v_p2, 'Separar los residuos limpios y secos en el lugar donde se generan', TRUE),
+        (v_p2, 'Quemar los papeles y cartones', FALSE);
+
+    INSERT INTO evaluacion_pregunta (evaluacion_id, enunciado, puntaje, orden)
+    VALUES (v_eval_id, '¿Cuál de los siguientes materiales es aprovechable para reciclaje?', 1.00, 3)
+    RETURNING id INTO v_p3;
+
+    INSERT INTO evaluacion_opcion (pregunta_id, texto, es_correcta) VALUES
+        (v_p3, 'Papel limpio, cartón y botellas PET', TRUE),
+        (v_p3, 'Servilletas sucias con aceite', FALSE),
+        (v_p3, 'Residuos sanitarios', FALSE);
+END;
+$$;
 
 COMMIT;

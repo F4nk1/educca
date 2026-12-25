@@ -66,6 +66,15 @@ func NewConfiguration() *Config {
 		}
 	}
 
+	certMinGrade := 14.0
+	if rawGrade := strings.TrimSpace(os.Getenv("CERT_MIN_GRADE")); rawGrade != "" {
+		if parsed, err := strconv.ParseFloat(rawGrade, 64); err == nil && parsed >= 0 && parsed <= 20 {
+			certMinGrade = parsed
+		}
+	}
+
+	maxUploadBytes := int64(10 << 20) // 10 MB
+
 	defaultOrigins := "https://educca.cocorium.online,http://educca.cocorium.online,http://localhost:3000,http://localhost:5173,http://localhost:8080"
 
 	return &Config{
@@ -77,6 +86,10 @@ func NewConfiguration() *Config {
 			QRSecret:             getEnv("QR_SECRET", qrFallback),
 			QRTTLSeconds:         qrTTL,
 			PrivacyPolicyVersion: getEnv("PRIVACY_POLICY_VERSION", "v1.0-2026"),
+			PublicWebURL:         getEnv("PUBLIC_WEB_URL", "https://educca.cocorium.online"),
+			CertMinGrade:         certMinGrade,
+			UploadsDir:           getEnv("UPLOADS_DIR", "./uploads"),
+			MaxUploadBytes:       maxUploadBytes,
 			AllowedOrigins:       parseOrigins(getEnv("CORS_ALLOWED_ORIGINS", defaultOrigins)),
 		},
 		Database: Database{

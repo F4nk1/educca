@@ -20,6 +20,15 @@ func shouldBypassHTTPResponseCache(path string) bool {
 	if strings.HasPrefix(path, "/api/v1/arco/") {
 		return true
 	}
+	if strings.HasSuffix(path, "/certificado/pdf") || strings.HasPrefix(path, "/api/v1/certificados/verificar/") || path == "/api/v1/mi/certificados" || path == "/api/v1/certificados" {
+		return true
+	}
+	if strings.Contains(path, "/archivos") || path == "/api/v1/mi/materiales" {
+		return true
+	}
+	if strings.Contains(path, "/evaluacion") || path == "/api/v1/mi/evaluaciones" {
+		return true
+	}
 	return false
 }
 

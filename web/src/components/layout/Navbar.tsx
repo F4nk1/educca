@@ -8,6 +8,7 @@ import {
   Users,
   ClipboardCheck,
   QrCode,
+  Award,
   LogOut,
   Leaf,
   ArrowLeft,
@@ -16,12 +17,18 @@ import { useAuth } from '../../hooks/useAuth';
 import styles from './Navbar.module.css';
 
 export const Navbar: React.FC = () => {
-  const { user, isCoordinator, logout } = useAuth();
+  const { user, isAdmin, isCoordinator, isTrainer, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
   const isTrainerViewActive = location.pathname.startsWith('/trainer');
   const showCoordinatorMenu = isCoordinator && !isTrainerViewActive;
+  const showTrainerMenu = !showCoordinatorMenu && isTrainer;
+  const homeRoute = isCoordinator
+    ? '/coordinator'
+    : isTrainer
+      ? '/trainer/qr'
+      : '/mi-portal/certificados';
 
   const handleLogout = () => {
     logout();
@@ -33,7 +40,7 @@ export const Navbar: React.FC = () => {
       <div className={styles.topBar}>
         <div className={styles.brandGroup}>
           <NavLink
-            to={isCoordinator ? '/coordinator' : '/trainer/qr'}
+            to={homeRoute}
             className={styles.brand}
             title="Ir al inicio de EDUCCA Cusco"
           >
@@ -111,19 +118,57 @@ export const Navbar: React.FC = () => {
                   <span>Asistencias</span>
                 </NavLink>
 
+                {isAdmin && (
+                  <NavLink
+                    to="/coordinator/users"
+                    title="Directorio de Usuarios"
+                    aria-label="Directorio de Usuarios"
+                    className={({ isActive }) =>
+                      `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                    }
+                  >
+                    <Users size={16} />
+                    <span>Usuarios</span>
+                  </NavLink>
+                )}
+
                 <NavLink
-                  to="/coordinator/users"
-                  title="Directorio de Usuarios"
-                  aria-label="Directorio de Usuarios"
+                  to="/trainer/materials"
+                  title="Materiales"
+                  aria-label="Materiales"
                   className={({ isActive }) =>
                     `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
                   }
                 >
-                  <Users size={16} />
-                  <span>Usuarios</span>
+                  <BookOpen size={16} />
+                  <span>Materiales</span>
+                </NavLink>
+
+                <NavLink
+                  to="/trainer/evaluations"
+                  title="Evaluaciones"
+                  aria-label="Evaluaciones"
+                  className={({ isActive }) =>
+                    `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                  }
+                >
+                  <ClipboardCheck size={16} />
+                  <span>Evaluaciones</span>
+                </NavLink>
+
+                <NavLink
+                  to="/mi-portal/certificados"
+                  title="Certificados"
+                  aria-label="Certificados"
+                  className={({ isActive }) =>
+                    `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                  }
+                >
+                  <Award size={16} />
+                  <span>Certificados</span>
                 </NavLink>
               </>
-            ) : (
+            ) : showTrainerMenu ? (
               <>
                 {isCoordinator && (
                   <NavLink
@@ -159,6 +204,78 @@ export const Navbar: React.FC = () => {
                 >
                   <ClipboardCheck size={16} />
                   <span>Asistencias</span>
+                </NavLink>
+
+                <NavLink
+                  to="/trainer/materials"
+                  title="Materiales"
+                  aria-label="Materiales"
+                  className={({ isActive }) =>
+                    `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                  }
+                >
+                  <BookOpen size={16} />
+                  <span>Materiales</span>
+                </NavLink>
+
+                <NavLink
+                  to="/trainer/evaluations"
+                  title="Evaluaciones"
+                  aria-label="Evaluaciones"
+                  className={({ isActive }) =>
+                    `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                  }
+                >
+                  <ClipboardCheck size={16} />
+                  <span>Evaluaciones</span>
+                </NavLink>
+
+                <NavLink
+                  to="/mi-portal/certificados"
+                  title="Certificados"
+                  aria-label="Certificados"
+                  className={({ isActive }) =>
+                    `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                  }
+                >
+                  <Award size={16} />
+                  <span>Certificados</span>
+                </NavLink>
+              </>
+            ) : (
+              <>
+                <NavLink
+                  to="/mi-portal/materiales"
+                  title="Materiales"
+                  aria-label="Materiales"
+                  className={({ isActive }) =>
+                    `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                  }
+                >
+                  <BookOpen size={16} />
+                  <span>Materiales</span>
+                </NavLink>
+                <NavLink
+                  to="/mi-portal/evaluaciones"
+                  title="Evaluaciones"
+                  aria-label="Evaluaciones"
+                  className={({ isActive }) =>
+                    `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                  }
+                >
+                  <ClipboardCheck size={16} />
+                  <span>Evaluaciones</span>
+                </NavLink>
+                <NavLink
+                  to="/mi-portal/certificados"
+                  title="Certificados"
+                  aria-label="Certificados"
+                  className={({ isActive }) =>
+                    `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
+                  }
+                >
+                  <Award size={16} />
+                  <span>Certificados</span>
                 </NavLink>
               </>
             )}

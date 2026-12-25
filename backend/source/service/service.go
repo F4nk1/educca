@@ -85,13 +85,31 @@ type Service interface {
 	CheckInQR(ctx context.Context, sesionId, personaId int64, distanciaMetros float64) error
 	DeleteAsistencia(ctx context.Context, sesionId, personaId int64) error
 
-	// Archivo Sesion
+	// Archivo Sesion & Material Didáctico (RF-04)
 	ListArchivosSesion(ctx context.Context, sesionId int64) ([]model.ArchivoSesion, error)
+	GetArchivoSesion(ctx context.Context, id, sesionId int64) (*model.ArchivoSesion, error)
 	CreateArchivoSesion(ctx context.Context, a *model.ArchivoSesion) (int64, error)
+	UpdateArchivoSesion(ctx context.Context, a *model.ArchivoSesion) error
 	DeleteArchivoSesion(ctx context.Context, id, sesionId int64) error
+	ListMaterialesByPersona(ctx context.Context, personaId int64) ([]model.MiMaterial, error)
 
 	// Reportes
 	GetReporteAvanceMetas(ctx context.Context, anio *int16) ([]model.ReporteAvanceMeta, error)
+
+	// Certificados PDF verificables (RF-09)
+	EmitirCertificado(ctx context.Context, sesionId, personaId int64, notaMinima float64) (*model.CertificadoDetalle, error)
+	ListMisCertificados(ctx context.Context, personaId int64, notaMinima float64) ([]model.MiCertificado, error)
+	ListCertificadosCoordinador(ctx context.Context, notaMinima float64) ([]model.CertificadoCoordinadorItem, error)
+	ListCertificadosPorResponsable(ctx context.Context, responsableId int64, notaMinima float64) ([]model.CertificadoCoordinadorItem, error)
+	VerificarCertificado(ctx context.Context, codigo string) (*model.CertificadoVerificacionPublica, error)
+	RevocarCertificado(ctx context.Context, id int64, motivo string) error
+
+	// Evaluaciones en línea (RF-08)
+	GetEvaluacionBySesion(ctx context.Context, sesionId, personaId int64, includeCorrect bool) (*model.Evaluacion, error)
+	UpsertEvaluacion(ctx context.Context, sesionId int64, req *model.EvaluacionUpsertRequest) (int64, error)
+	SubmitEvaluacionIntento(ctx context.Context, sesionId, personaId int64, req *model.EvaluacionSubmitRequest) (*model.EvaluacionSubmitResult, error)
+	ListResultadosEvaluacion(ctx context.Context, sesionId int64) ([]model.EvaluacionIntento, error)
+	ListMisEvaluaciones(ctx context.Context, personaId int64) ([]model.MiEvaluacionItem, error)
 }
 
 type service struct {
